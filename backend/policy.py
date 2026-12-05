@@ -71,6 +71,10 @@ def handbook_blocks() -> list[dict]:
             "title": "争用",
             "body": "同一机次的结批与热值写口互斥。落败工班只记痕迹，不得覆盖正式证。",
         },
+        {
+            "title": "塘口入塘（peatbriq-03）",
+            "body": "堆取料斗未对中禁记湿吨入塘。对中校验票与湿吨主账同一次提交（方案甲），对中失败则主账回滚到提交前；双写由「料斗湿吨锁」串行，只成一方。",
+        },
     ]
     return base + list(HANDBOOK_APPEND)
 

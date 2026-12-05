@@ -214,6 +214,45 @@ CREATE TABLE IF NOT EXISTS stub_moisture_meter (
   last_pct REAL,
   updated_at TEXT
 );
+
+-- peatbriq-03 · 塘口司磅 / 堆取料斗对中 / 湿吨入塘主账（方案甲：同一次提交，失败全回滚）
+CREATE TABLE IF NOT EXISTS pit_scale_tickets (
+  id INTEGER PRIMARY KEY,
+  ticket_code TEXT NOT NULL UNIQUE,
+  pit_id INTEGER NOT NULL REFERENCES cut_pits(id),
+  gross_t REAL NOT NULL,
+  tare_t REAL NOT NULL,
+  wet_tons REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT '待入塘',
+  operator TEXT DEFAULT '',
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chute_checks (
+  id INTEGER PRIMARY KEY,
+  check_code TEXT NOT NULL UNIQUE,
+  pit_id INTEGER NOT NULL REFERENCES cut_pits(id),
+  hopper_code TEXT NOT NULL,
+  offset_mm REAL NOT NULL,
+  aligned INTEGER NOT NULL DEFAULT 0,
+  consumed INTEGER NOT NULL DEFAULT 0,
+  operator TEXT DEFAULT '',
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pit_ton_ledger (
+  id INTEGER PRIMARY KEY,
+  ticket_id INTEGER NOT NULL UNIQUE REFERENCES pit_scale_tickets(id),
+  check_id INTEGER NOT NULL REFERENCES chute_checks(id),
+  pit_id INTEGER NOT NULL REFERENCES cut_pits(id),
+  wet_tons REAL NOT NULL,
+  effective INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT '生效',
+  operator TEXT DEFAULT '',
+  created_at TEXT NOT NULL
+);
 """
 
 

@@ -48,6 +48,8 @@
       <div class="grid">
         <div class="card"><h2>湿基采掘</h2><div class="stat">${dash.cut.wet_tons_total}</div>
           <span class="muted">累计湿吨 · 已清塘 ${dash.cut.cleared_count}/${dash.cut.pit_count}</span></div>
+        <div class="card"><h2>塘口生效湿吨</h2><div class="stat">${dash.pit_ton.effective_tons_total}</div>
+          <span class="muted">对中生效行 ${dash.pit_ton.effective_row_count} · 待入塘 ${dash.pit_ton.pending_ticket_count} · 未对中禁记</span></div>
         <div class="card"><h2>晾晒架次</h2><div class="stat">${dash.dry.open_racks}</div>
           <span class="muted">进行中 / 共 ${dash.dry.rack_total} 架</span></div>
         <div class="card"><h2>压砖机次</h2><div class="stat">${dash.press.batched_count}</div>
@@ -568,19 +570,180 @@
     };
   }
 
+  async function renderChute() {
+    const pits = await API.get("/api/pits");
+    const checks = await API.get("/api/chute-checks");
+    main.innerHTML = `
+      <div class="card">
+        <h2>料斗对中校验</h2>
+        <p class="muted">对中与否由服务端按横向偏移复算。偏移超限即为<b>未对中</b>，未对中票不得记湿吨入塘。</p>
+        <form class="inline" id="form-check">
+          <label>校验票号<input name="check_code" required /></label>
+          <label>塘<select name="pit_id">${pits.map((p) => `<option value="${p.id}">${p.pit_code}</option>`).join("")}</select></label>
+          <label>料斗号<input name="hopper_code" value="HOP-F03" /></label>
+          <label>横向偏移 mm<input name="offset_mm" type="number" step="0.1" value="5" required /></label>
+          <label>备注<input name="note" /></label>
+          <button type="submit">登记校验票</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>校验票一览</h2>
+        ${tableFrom(checks, [
+          { key: "check_code", label: "票号" },
+          { key: "pit_code", label: "塘" },
+          { key: "hopper_code", label: "料斗" },
+          { key: "offset_mm", label: "偏移mm" },
+          {
+            key: "aligned",
+            label: "对中",
+            fmt: (r) =>
+              r.aligned
+                ? "<span class='badge ok'>已对中</span>"
+                : "<span class='badge warn'>未对中 · 禁记</span>",
+          },
+          {
+            key: "consumed",
+            label: "入塘",
+            fmt: (r) => (r.consumed ? "已用" : "未用"),
+          },
+        ])}
+        <p class="muted">对中页只展示服务端复算结果；客户端自称的绿灯不生效。</p>
+      </div>`;
+    document.getElementById("form-check").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      try {
+        await API.post("/api/chute-checks", {
+          check_code: fd.get("check_code"),
+          pit_id: parseInt(fd.get("pit_id"), 10),
+          hopper_code: fd.get("hopper_code") || "HOP-F03",
+          offset_mm: parseFloat(fd.get("offset_mm")),
+          note: fd.get("note") || "",
+        });
+        flash("对中校验票已登记", "ok");
+        renderChute();
+      } catch (e) {
+        flash(e.message, "err");
+      }
+    };
+  }
+
+  async function renderPitIntake() {
+    const pits = await API.get("/api/pits");
+    const tickets = await API.get("/api/pit-scales");
+    const recordable = await API.get("/api/chute-checks?recordable=true");
+    const pending = tickets.filter((t) => t.status === "待入塘");
+    main.innerHTML = `
+      <div class="card">
+        <h2>司磅登记</h2>
+        <form class="inline" id="form-scale">
+          <label>司磅单号<input name="ticket_code" required /></label>
+          <label>塘<select name="pit_id">${pits.map((p) => `<option value="${p.id}">${p.pit_code}</option>`).join("")}</select></label>
+          <label>毛重 t<input name="gross_t" type="number" step="0.1" required /></label>
+          <label>皮重 t<input name="tare_t" type="number" step="0.1" required /></label>
+          <label>备注<input name="note" /></label>
+          <button type="submit">登记司磅</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>湿吨入塘</h2>
+        <p class="muted">仅<b>已对中且未用</b>的校验票出现在可记列表。未对中票被拒，主账吨栏不生效。争用由「料斗湿吨锁」串行，双写只成一方。</p>
+        <form class="inline" id="form-intake">
+          <label>待入塘司磅单<select name="ticket_id">${pending.map((t) => `<option value="${t.id}">${t.ticket_code} · ${t.wet_tons}t</option>`).join("")}</select></label>
+          <label>对中校验票<select name="check_id">${recordable.map((c) => `<option value="${c.id}">${c.check_code} · ${c.pit_code ?? ""}</option>`).join("")}</select></label>
+          <button type="submit">记湿吨入塘</button>
+        </form>
+        <div id="pit-intake-msg"></div>
+      </div>
+      <div class="card">
+        <h2>司磅单</h2>
+        ${tableFrom(tickets, [
+          { key: "ticket_code", label: "单号" },
+          { key: "pit_code", label: "塘" },
+          { key: "gross_t", label: "毛重" },
+          { key: "tare_t", label: "皮重" },
+          { key: "wet_tons", label: "净湿吨" },
+          { key: "status", label: "状态" },
+        ])}
+      </div>`;
+    document.getElementById("form-scale").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      try {
+        await API.post("/api/pit-scales", {
+          ticket_code: fd.get("ticket_code"),
+          pit_id: parseInt(fd.get("pit_id"), 10),
+          gross_t: parseFloat(fd.get("gross_t")),
+          tare_t: parseFloat(fd.get("tare_t")),
+          note: fd.get("note") || "",
+        });
+        flash("司磅单已登记", "ok");
+        renderPitIntake();
+      } catch (e) {
+        flash(e.message, "err");
+      }
+    };
+    document.getElementById("form-intake").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      try {
+        await API.post("/api/pit-tons", {
+          ticket_id: parseInt(fd.get("ticket_id"), 10),
+          check_id: parseInt(fd.get("check_id"), 10),
+        });
+        flash("湿吨已入塘生效", "ok");
+        renderPitIntake();
+      } catch (e) {
+        flash(e.message, "err");
+      }
+    };
+  }
+
+  async function renderPitLedger() {
+    const ledger = await API.get("/api/pit-ledger");
+    const dash = await API.get("/api/dashboard");
+    main.innerHTML = `
+      <div class="grid">
+        <div class="card"><h2>生效湿吨</h2><div class="stat">${dash.pit_ton.effective_tons_total}</div>
+          <span class="muted">台账生效行 ${dash.pit_ton.effective_row_count} · 待入塘单 ${dash.pit_ton.pending_ticket_count}</span></div>
+        <div class="card"><h2>对中未过</h2><div class="stat">${dash.chute.unaligned_count}</div>
+          <span class="muted">偏移上限 ${dash.chute.offset_limit_mm} mm · 未对中禁记湿吨入塘</span></div>
+      </div>
+      <div class="card">
+        <h2>塘口台账</h2>
+        ${tableFrom(ledger, [
+          { key: "ticket_code", label: "司磅单" },
+          { key: "check_code", label: "对中票" },
+          { key: "pit_code", label: "塘" },
+          { key: "wet_tons", label: "湿吨" },
+          {
+            key: "effective",
+            label: "生效",
+            fmt: (r) => (r.effective ? "<span class='badge ok'>生效</span>" : "<span class='badge warn'>未生效</span>"),
+          },
+          { key: "status", label: "状态" },
+          { key: "operator", label: "工长" },
+        ])}
+        <p class="muted">台账吨栏与总览吨必须逐笔对平；未对中票不得出现生效行。</p>
+      </div>`;
+  }
+
   function bindNav() {
     /* 顶栏由 vue-shell.js 托管 */
   }
 
   const routes = {
-    home: renderHome,
-    cut: renderCut,
-    dry: renderDry,
-    press: renderPress,
-    calorific: renderCalorific,
-    stack: renderStack,
-    ship: renderShip,
-    stubs: renderStubs,
+    "home": renderHome,
+    "cut": renderCut,
+    "dry": renderDry,
+    "press": renderPress,
+    "calorific": renderCalorific,
+    "stack": renderStack,
+    "ship": renderShip,
+    "chute": renderChute,
+    "pit_intake": renderPitIntake,
+    "pit_ledger": renderPitLedger,
+    "stubs": renderStubs,
   };
 
   async function boot() {

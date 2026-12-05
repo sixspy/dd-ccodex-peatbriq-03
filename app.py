@@ -11,12 +11,14 @@ from pydantic import BaseModel, Field
 from backend import (
     calorific_flow,
     calorimeter_stub,
+    chute_align_flow,
     cut_flow,
     dry_flow,
     identity,
     moisture_stub,
     mutex,
     peat_rules,
+    pit_ton_flow,
     policy,
     press_batch_flow,
     ship_flow,
@@ -124,6 +126,8 @@ def api_dashboard(authorization: str | None = Header(default=None)):
         "calorific": calorific_flow.calorific_board(conn),
         "stack": stack_flow.stack_board(conn),
         "ship": ship_flow.ship_board(conn),
+        "chute": chute_align_flow.chute_board(conn),
+        "pit_ton": pit_ton_flow.pit_ton_board(conn),
         "calorimeter": calorimeter_stub.get_state(conn),
         "moisture_meter": moisture_stub.get_state(conn),
     }
@@ -526,6 +530,106 @@ def api_dispatch(body: DispatchBody, authorization: str | None = Header(default=
             cert_id=body.cert_id,
             tons_out=body.tons_out,
             berth=body.berth,
+            actor=user["login_name"],
+        )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+# ---------- 塘口司磅 / 料斗对中 / 湿吨入塘 (peatbriq-03) ----------
+class ScaleTicketBody(BaseModel):
+    ticket_code: str
+    pit_id: int
+    gross_t: float
+    tare_t: float
+    note: str = ""
+
+
+class ChuteCheckBody(BaseModel):
+    check_code: str
+    pit_id: int
+    hopper_code: str = "HOP-F03"
+    offset_mm: float
+    note: str = ""
+    aligned: bool | None = None  # 客户端自称字段，仅留存，服务端复算覆盖
+
+
+class PitTonBody(BaseModel):
+    ticket_id: int
+    check_id: int
+
+
+@app.get("/api/pit-scales")
+def api_pit_scales(
+    authorization: str | None = Header(default=None),
+    pit_id: int | None = None,
+):
+    actor_from(authorization)
+    return pit_ton_flow.list_tickets(db(), pit_id=pit_id)
+
+
+@app.post("/api/pit-scales")
+def api_create_pit_scale(body: ScaleTicketBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    try:
+        return pit_ton_flow.create_ticket(
+            db(),
+            ticket_code=body.ticket_code,
+            pit_id=body.pit_id,
+            gross_t=body.gross_t,
+            tare_t=body.tare_t,
+            note=body.note,
+            actor=user["login_name"],
+        )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.get("/api/chute-checks")
+def api_chute_checks(
+    authorization: str | None = Header(default=None),
+    pit_id: int | None = None,
+    recordable: bool = False,
+):
+    actor_from(authorization)
+    return chute_align_flow.list_checks(db(), pit_id=pit_id, recordable=recordable)
+
+
+@app.post("/api/chute-checks")
+def api_create_chute_check(body: ChuteCheckBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    try:
+        return chute_align_flow.create_check(
+            db(),
+            check_code=body.check_code,
+            pit_id=body.pit_id,
+            hopper_code=body.hopper_code,
+            offset_mm=body.offset_mm,
+            note=body.note,
+            actor=user["login_name"],
+            claimed_aligned=body.aligned,
+        )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.get("/api/pit-ledger")
+def api_pit_ledger(
+    authorization: str | None = Header(default=None),
+    pit_id: int | None = None,
+):
+    actor_from(authorization)
+    return pit_ton_flow.list_ledger(db(), pit_id=pit_id)
+
+
+@app.post("/api/pit-tons")
+def api_pit_tons(body: PitTonBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    try:
+        return pit_ton_flow.record_pit_tons(
+            db(),
+            ticket_id=body.ticket_id,
+            check_id=body.check_id,
             actor=user["login_name"],
         )
     except Exception as e:

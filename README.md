@@ -43,13 +43,15 @@ python scripts/loc_count.py
 2. 晾晒架未收杆 → 禁止接入压砖机次  
 3. 机次未结批 → 禁止出具**正式**热值证（影子证可试算）  
 4. 无合格正式热值证 → 禁止垛入库与发运扣吨  
-5. 外置氧弹热量计 / 含水快测仪默认为空桩，须联机或手工录入并留痕
+5. 外置氧弹热量计 / 含水快测仪默认为空桩，须联机或手工录入并留痕  
+6. **堆取料斗未对中 → 禁记湿吨入塘**（peatbriq-03；对中校验票与湿吨主账同一次提交，失败回滚；争用锁「料斗湿吨锁」）
 
 ## 后端模块（≥5）
 
 `cut_flow` `dry_flow` `press_batch_flow` `calorific_flow` `stack_flow` `ship_flow`  
+`chute_align_flow` `pit_ton_flow`  
 `calorimeter_stub` `moisture_stub` · `store` `identity` `mutex` `policy` · `peat_rules` `domain_ref`
 
 ## 前端视图（≥3）
 
-总览、湿基采掘、晾晒含水、机次结批、热值检定、垛码入库、发运扣垛、外置空桩（8 页）
+总览、湿基采掘、晾晒含水、机次结批、热值检定、垛码入库、发运扣垛、对中校验、湿吨入塘、塘口台账、外置空桩（11 页）
